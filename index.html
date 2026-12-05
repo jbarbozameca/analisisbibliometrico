@@ -142,7 +142,7 @@ footer.cred p{margin:0 0 4px;max-width:90ch}
           <button class="btn" id="ex1" type="button" data-en="Try a real PubMed export">Probar con un PubMed real</button>
           <button class="btn" id="ex2" type="button" data-en="Try a Scopus RIS">Probar con un RIS de Scopus</button>
         </div>
-        <p class="mut small" style="margin-top:8px" data-en="Examples: a PubMed export of 70 records on the CNBP gene (public STRchive repository) and a Scopus RIS of 92 records on the black-backed woodpecker (synthesisr package).">Ejemplos: exportación PubMed de 70 registros sobre el gen CNBP (repositorio público STRchive) y RIS de Scopus de 92 registros sobre el pájaro carpintero dorsinegro (paquete synthesisr).</p>
+        
       </div>
       <label class="drop" id="drop" for="file">
         <input type="file" id="file" multiple accept=".ris,.txt,.nbib,.csv,.tsv,.bib,.ciw,.enw,.xml,.xlsx,.xls,.medline,text/plain,text/csv">
@@ -873,7 +873,7 @@ const BIB = (() => {
   function analyze(records, opt) {
     opt = Object.assign({ kwField: 'kwAuthor', topN: 20, ngram: 1, dropCheck: true, syn: new Map(), excl: new Set() }, opt || {});
     const R = records, N = R.length;
-    const years = R.map(r => r.year).filter(Boolean); const y0 = years.length ? Math.min(...years) : null, y1 = years.length ? Math.max(...years) : null;
+    const years = R.map(r => r.year).filter(Boolean); const y0 = years.length ? years.reduce((p, q) => q < p ? q : p, Infinity) : null, y1 = years.length ? years.reduce((p, q) => q > p ? q : p, -Infinity) : null;
     const hasTC = R.some(r => r.tc != null), hasRefs = R.some(r => r.refs.length);
     const out = { N, y0, y1, hasTC, hasRefs, noYear: N - years.length };
     // completitud
@@ -900,7 +900,7 @@ const BIB = (() => {
     const withC = R.filter(r => r.countries.length); out.intlCollab = withC.length ? withC.filter(r => r.countries.length > 1).length / withC.length * 100 : null; out.docsWithCountry = withC.length;
     const aStat = new Map();
     R.forEach((r, i) => authKeys[i].forEach((k, j) => { const s = aStat.get(k) || { n: 0, frac: 0, first: 0, last: 0, tcs: [], years: [] }; s.n++; s.frac += 1 / authKeys[i].length; if (j === 0) s.first++; if (j === authKeys[i].length - 1 && j > 0) s.last++; if (r.tc != null) s.tcs.push(r.tc); if (r.year) s.years.push(r.year); aStat.set(k, s); }));
-    out.authors = [...aStat].map(([k, s]) => ({ name: disp.get(k), key: k, n: s.n, frac: s.frac, first: s.first, last: s.last, m: hasTC && s.years.length ? hIndex(s.tcs) / (CUR_YEAR - Math.min(...s.years) + 1) : null, tc: hasTC ? s.tcs.reduce((a, b) => a + b, 0) : null, h: hasTC ? hIndex(s.tcs) : null, g: hasTC ? gIndex(s.tcs) : null, py0: s.years.length ? Math.min(...s.years) : null })).sort((a, b) => b.n - a.n || b.frac - a.frac || a.name.localeCompare(b.name));
+    out.authors = [...aStat].map(([k, s]) => ({ name: disp.get(k), key: k, n: s.n, frac: s.frac, first: s.first, last: s.last, m: hasTC && s.years.length ? hIndex(s.tcs) / (CUR_YEAR - s.years.reduce((p, q) => q < p ? q : p, Infinity) + 1) : null, tc: hasTC ? s.tcs.reduce((a, b) => a + b, 0) : null, h: hasTC ? hIndex(s.tcs) : null, g: hasTC ? gIndex(s.tcs) : null, py0: s.years.length ? s.years.reduce((p, q) => q < p ? q : p, Infinity) : null })).sort((a, b) => b.n - a.n || b.frac - a.frac || a.name.localeCompare(b.name));
     { const wa = nAuth.filter(x => x > 0), multi = wa.filter(x => x > 1); const bins = [['1', x => x === 1], ['2', x => x === 2], ['3', x => x === 3], ['4', x => x === 4], ['5', x => x === 5], ['6–10', x => x >= 6 && x <= 10], ['11–20', x => x > 10 && x <= 20], ['>20', x => x > 20]];
       const elite = Math.max(1, Math.round(Math.sqrt(out.authors.length))); const totA = out.authors.reduce((a, b) => a + b.n, 0);
       out.collab = { docs: wa.length, multi: multi.length, CI: multi.length ? multi.reduce((a, b) => a + b, 0) / multi.length : null, DC: wa.length ? multi.length / wa.length : null, CC: wa.length ? 1 - wa.reduce((a, x) => a + 1 / x, 0) / wa.length : null,
@@ -1340,7 +1340,7 @@ function parseAny(buf, name) {
 async function handleFiles(list) {
   const st = $('status'); const added = [], errs = [];
   for (const f of list) {
-    try { st.textContent = L('Leyendo ', 'Reading ') + f.name + '…'; const p = parseAny(await f.arrayBuffer(), f.name); if (!p.records.length) throw new Error(L('El archivo no contiene registros legibles.', 'The file has no readable records.')); added.push({ name: f.name, label: p.label, n: p.records.length, records: p.records }); }
+    try { const mb = f.size / 1048576; st.textContent = L('Leyendo ', 'Reading ') + f.name + (mb >= 1 ? ' (' + fmt(mb, 1) + ' MB)' : '') + '…'; const buf = await f.arrayBuffer(); await new Promise(r => setTimeout(r, 40)); const p = parseAny(buf, f.name); if (!p.records.length) throw new Error(L('El archivo no contiene registros legibles.', 'The file has no readable records.')); added.push({ name: f.name, label: p.label, n: p.records.length, records: p.records }); }
     catch (e) { console.error(e); errs.push(f.name + ': ' + emsg(e)); }
   }
   if (errs.length) { st.innerHTML = `<span class="err">${esc(errs.join(' · '))}</span>`; if (S.shown) flash(errs.join(' · ')); } else st.textContent = '';
@@ -1348,7 +1348,7 @@ async function handleFiles(list) {
   S.files = S.files.concat(added); run(errs.length > 0);
 }
 function run(keepStatus) {
-  if (!keepStatus) $('status').textContent = L('Analizando…', 'Analysing…');
+  if (!keepStatus) $('status').textContent = L(`Analizando ${fmt(sum(S.files.map(f => f.n)))} registros…`, `Analysing ${fmt(sum(S.files.map(f => f.n)))} records…`);
   setTimeout(() => {
     try {
       const m = BIB.merge(S.files.map(f => f.records)); S.records = m.records; S.dups = m.dups;
@@ -1357,7 +1357,7 @@ function run(keepStatus) {
       analyze(); if (!keepStatus) $('status').textContent = '';
       if (!S.shown) { S.shown = true; scrollTo(0, 0); }
     } catch (e) { console.error(e); $('status').innerHTML = `<span class="err">${L('Error al analizar: ', 'Analysis error: ')}${esc(emsg(e))}</span>`; if (S.shown) flash(L('Error al analizar: ', 'Analysis error: ') + emsg(e)); }
-  }, 30);
+  }, 60);
 }
 function reset() { S.files = []; S.shown = false; S.opt = {}; S.A = null; S.nets = {}; $('results').classList.add('hidden'); $('start').classList.remove('hidden'); $('pdfBtn').classList.add('hidden'); $('xlsBtn').classList.add('hidden'); $('status').textContent = ''; scrollTo(0, 0); }
 function readOpt() {
